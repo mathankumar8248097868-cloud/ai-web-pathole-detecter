@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>PotholeAI — Road Defect Detection</title>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Barlow+Condensed:wght@300;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0d0f0f;
+      --surface: #141718;
+      --surface2: #1c1f20;
+      --border: #2a2e2f;
+      --accent: #f5a623;
+      --accent2: #e05c2e;
+      --low: #34d399;
+      --medium: #fbbf24;
+      --high: #f87171;
+      --text: #e8e4dc;
+      --muted: #6b7070;
+      --mono: 'Space Mono', monospace;
+      --display: 'Barlow Condensed', sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--mono);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Grid texture overlay */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(245,166,35,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(245,166,35,0.03) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .container { max-width: 1100px; margin: 0 auto; padding: 0 24px; position: relative; z-index: 1; }
+
+    /* ── HEADER ── */
+    header {
+      border-bottom: 1px solid var(--border);
+      padding: 20px 0;
+    }
+    .header-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .logo {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+    }
+    .logo-mark {
+      font-family: var(--display);
+      font-weight: 900;
+      font-size: 28px;
+      letter-spacing: -0.5px;
+      color: var(--accent);
+    }
+    .logo-sub {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--muted);
+      letter-spacing: 3px;
+      text-transform: uppercase;
+    }
+    .status-badge {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--muted);
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+    }
+    .status-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--low);
+      animation: pulse 2s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+
+    /* ── HERO ── */
+    .hero {
+      padding: 56px 0 40px;
+      border-bottom: 1px solid var(--border);
+    }
+    .hero-label {
+      font-size: 11px;
+      letter-spacing: 4px;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 16px;
+    }
+    .hero-title {
+      font-family: var(--display);
+      font-weight: 900;
+      font-size: clamp(52px, 8vw, 96px);
+      line-height: 0.92;
+      letter-spacing: -1px;
+      color: var(--text);
+      margin-bottom: 24px;
+    }
+    .hero-title span { color: var(--accent); }
+    .hero-desc {
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.8;
+      max-width: 540px;
+    }
+
+    /* ── PRIORITY LEGEND ── */
+    .legend {
+      display: flex;
+      gap: 0;
+      border: 1px solid var(--border);
+      margin: 40px 0;
+      overflow: hidden;
+    }
+    .legend-item {
+      flex: 1;
+      padding: 20px 24px;
+      border-right: 1px solid var(--border);
+      position: relative;
+    }
+    .legend-item:last-child { border-right: none; }
+    .legend-item::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 3px;
+    }
+    .legend-item.low::before { background: var(--low); }
+    .legend-item.medium::before { background: var(--medium); }
+    .legend-item.high::before { background: var(--high); }
+    .legend-badge {
+      display: inline-block;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      padding: 3px 8px;
+      margin-bottom: 8px;
+    }
+    .legend-item.low .legend-badge { background: rgba(52,211,153,0.15); color: var(--low); }
+    .legend-item.medium .legend-badge { background: rgba(251,191,36,0.15); color: var(--medium); }
+    .legend-item.high .legend-badge { background: rgba(248,113,113,0.15); color: var(--high); }
+    .legend-size {
+      font-family: var(--display);
+      font-size: 28px;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1;
+      margin-bottom: 4px;
+    }
+    .legend-note { font-size: 11px; color: var(--muted); }
+
+    /* ── UPLOAD ZONE ── */
+    .upload-section { padding: 40px 0; }
+    .section-label {
+      font-size: 11px;
+      letter-spacing: 4px;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 20px;
+    }
+
+    .drop-zone {
+      border: 2px dashed var(--border);
+      background: var(--surface);
+      padding: 64px 40px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      position: relative;
+      overflow: hidden;
+    }
+    .drop-zone::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(ellipse at center, rgba(245,166,35,0.05) 0%, transparent 70%);
+      opacity: 0;
+      transition: opacity 0.3s;
+    }
+    .drop-zone:hover, .drop-zone.drag-over {
+      border-color: var(--accent);
+      background: var(--surface2);
+    }
+    .drop-zone:hover::after, .drop-zone.drag-over::after { opacity: 1; }
+
+    .drop-icon {
+      width: 56px; height: 56px;
+      margin: 0 auto 20px;
+      color: var(--accent);
+      opacity: 0.7;
+    }
+    .drop-title {
+      font-family: var(--display);
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+    .drop-sub { font-size: 12px; color: var(--muted); line-height: 1.8; }
+    .drop-sub strong { color: var(--text); }
+    /* #file-input hidden inline on the element */
+
+    .upload-btn {
+      display: inline-block;
+      margin-top: 24px;
+      padding: 12px 32px;
+      background: var(--accent);
+      color: #0d0f0f;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      border: none;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .upload-btn:hover { background: #ffb940; }
+
+    /* ── FILE PREVIEW ── */
+    .file-info {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 20px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      margin-top: 12px;
+    }
+    .file-info.visible { display: flex; }
+    .file-name { font-size: 12px; color: var(--text); }
+    .file-size { font-size: 11px; color: var(--muted); margin-left: 12px; }
+    .clear-btn {
+      background: none;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 18px;
+      line-height: 1;
+      transition: color 0.15s;
+    }
+    .clear-btn:hover { color: var(--high); }
+
+    /* ── ANALYSE BUTTON ── */
+    .analyse-btn {
+      display: block;
+      width: 100%;
+      margin-top: 16px;
+      padding: 18px;
+      background: var(--accent2);
+      color: var(--text);
+      font-family: var(--display);
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 4px;
+      text-transform: uppercase;
+      border: none;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.1s;
+      position: relative;
+      overflow: hidden;
+    }
+    .analyse-btn:hover { background: #f06a38; }
+    .analyse-btn:active { transform: scale(0.99); }
+    .analyse-btn:disabled { background: var(--border); color: var(--muted); cursor: not-allowed; }
+
+    /* ── PROGRESS ── */
+    .progress-wrap {
+      display: none;
+      margin-top: 16px;
+    }
+    .progress-wrap.visible { display: block; }
+    .progress-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+    .progress-bar-bg {
+      height: 4px;
+      background: var(--border);
+      position: relative;
+      overflow: hidden;
+    }
+    .progress-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent2), var(--accent));
+      width: 0%;
+      transition: width 0.3s;
+      position: relative;
+    }
+    .progress-bar-fill::after {
+      content: '';
+      position: absolute;
+      top: 0; right: 0;
+      width: 40px; height: 100%;
+      background: rgba(255,255,255,0.4);
+      animation: shimmer 1s infinite;
+    }
+    @keyframes shimmer {
+      0% { transform: translateX(-40px); }
+      100% { transform: translateX(40px); }
+    }
+    .processing-steps {
+      margin-top: 12px;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .step {
+      font-size: 10px;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      padding: 4px 10px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      transition: all 0.3s;
+    }
+    .step.active { border-color: var(--accent); color: var(--accent); }
+    .step.done { border-color: var(--low); color: var(--low); }
+
+    /* ── RESULTS ── */
+    .results {
+      display: none;
+      padding: 40px 0;
+      border-top: 1px solid var(--border);
+      margin-top: 40px;
+    }
+    .results.visible { display: block; }
+    .results-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 24px;
+    }
+    .results-title {
+      font-family: var(--display);
+      font-size: 32px;
+      font-weight: 900;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+    }
+    .results-meta { font-size: 11px; color: var(--muted); letter-spacing: 2px; }
+
+    /* Stats row */
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 1px;
+      background: var(--border);
+      margin-bottom: 24px;
+    }
+    .stat-box {
+      background: var(--surface);
+      padding: 20px 24px;
+      position: relative;
+    }
+    .stat-box::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+    }
+    .stat-box.total::before { background: var(--accent); }
+    .stat-box.low-stat::before { background: var(--low); }
+    .stat-box.med-stat::before { background: var(--medium); }
+    .stat-box.high-stat::before { background: var(--high); }
+    .stat-label { font-size: 10px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+    .stat-value {
+      font-family: var(--display);
+      font-size: 48px;
+      font-weight: 900;
+      line-height: 1;
+    }
+    .stat-box.total .stat-value { color: var(--accent); }
+    .stat-box.low-stat .stat-value { color: var(--low); }
+    .stat-box.med-stat .stat-value { color: var(--medium); }
+    .stat-box.high-stat .stat-value { color: var(--high); }
+
+    /* Media output */
+    .output-frame {
+      background: #000;
+      border: 1px solid var(--border);
+      position: relative;
+      overflow: hidden;
+    }
+    .output-frame img, .output-frame video {
+      display: block;
+      width: 100%;
+      max-height: 600px;
+      object-fit: contain;
+    }
+    .output-overlay {
+      position: absolute;
+      top: 12px; left: 12px;
+      background: rgba(0,0,0,0.75);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      font-size: 10px;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+
+    .download-row {
+      display: flex;
+      gap: 12px;
+      margin-top: 16px;
+    }
+    .dl-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 20px;
+      border: 1px solid var(--border);
+      background: var(--surface2);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      text-decoration: none;
+      cursor: pointer;
+      transition: border-color 0.15s, color 0.15s;
+    }
+    .dl-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* ── ERROR ── */
+    .error-box {
+      display: none;
+      padding: 16px 20px;
+      border: 1px solid var(--high);
+      background: rgba(248,113,113,0.08);
+      font-size: 12px;
+      color: var(--high);
+      margin-top: 12px;
+    }
+    .error-box.visible { display: block; }
+
+    /* ── FOOTER ── */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 24px 0;
+      margin-top: 60px;
+    }
+    .footer-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .footer-text { font-size: 11px; color: var(--muted); letter-spacing: 1px; }
+
+    @media (max-width: 640px) {
+      .stats-row { grid-template-columns: repeat(2, 1fr); }
+      .legend { flex-direction: column; }
+      .legend-item { border-right: none; border-bottom: 1px solid var(--border); }
+      .legend-item:last-child { border-bottom: none; }
+      .hero-title { font-size: 48px; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="container">
+    <div class="header-inner">
+      <div class="logo">
+        <span class="logo-mark">PotholeAI</span>
+        <span class="logo-sub">Detection System v1.0</span>
+      </div>
+      <div class="status-badge">
+        <span class="status-dot"></span>
+        Model Active
+      </div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="container">
+
+    <section class="hero">
+      <p class="hero-label">// YOLOv8 Road Analysis</p>
+      <h1 class="hero-title">DETECT.<br><span>ANALYSE.</span><br>PRIORITIZE.</h1>
+      <p class="hero-desc">Upload road images or video footage. The YOLO model detects potholes, classifies them by severity, and assigns priority levels for maintenance dispatch.</p>
+    </section>
+
+    <div class="legend">
+      <div class="legend-item low">
+        <span class="legend-badge">Low Priority</span>
+        <div class="legend-size">Small</div>
+        <div class="legend-note">&lt;2% of frame area — Monitor</div>
+      </div>
+      <div class="legend-item medium">
+        <span class="legend-badge">Medium Priority</span>
+        <div class="legend-size">Medium</div>
+        <div class="legend-note">2–7% of frame area — Schedule Repair</div>
+      </div>
+      <div class="legend-item high">
+        <span class="legend-badge">High Priority</span>
+        <div class="legend-size">Large</div>
+        <div class="legend-note">&gt;7% of frame area — Urgent Action</div>
+      </div>
+    </div>
+
+    <section class="upload-section">
+      <p class="section-label">// Upload Media</p>
+
+      <div class="drop-zone" id="drop-zone">
+        <svg class="drop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5"/>
+        </svg>
+        <div class="drop-title">Drop your file here</div>
+        <p class="drop-sub">
+          <strong>Images:</strong> JPG, PNG, WEBP, BMP &nbsp;|&nbsp; <strong>Video:</strong> MP4, AVI, MOV, MKV<br>
+          Max size: 500MB
+        </p>
+        <button type="button" class="upload-btn" onclick="document.getElementById('file-input').click()">Browse Files</button>
+        <input type="file" id="file-input" accept=".jpg,.jpeg,.png,.webp,.bmp,.mp4,.avi,.mov,.mkv,.webm" style="display:none">
+      </div>
+
+      <div class="file-info" id="file-info">
+        <div>
+          <span class="file-name" id="file-name-display">—</span>
+          <span class="file-size" id="file-size-display">—</span>
+        </div>
+        <button class="clear-btn" id="clear-btn">×</button>
+      </div>
+
+      <div class="error-box" id="error-box"></div>
+
+      <button class="analyse-btn" id="analyse-btn" disabled>
+        Run Detection
+      </button>
+
+      <div class="progress-wrap" id="progress-wrap">
+        <div class="progress-label">
+          <span id="progress-text">Initialising…</span>
+          <span id="progress-pct">0%</span>
+        </div>
+        <div class="progress-bar-bg">
+          <div class="progress-bar-fill" id="progress-bar"></div>
+        </div>
+        <div class="processing-steps">
+          <span class="step" id="step-upload">Upload</span>
+          <span class="step" id="step-infer">Inference</span>
+          <span class="step" id="step-draw">Draw Boxes</span>
+          <span class="step" id="step-save">Save Output</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- RESULTS -->
+    <section class="results" id="results">
+      <div class="results-header">
+        <h2 class="results-title">Detection Results</h2>
+        <span class="results-meta" id="results-meta">—</span>
+      </div>
+
+      <div class="stats-row">
+        <div class="stat-box total">
+          <div class="stat-label">Total Potholes</div>
+          <div class="stat-value" id="stat-total">0</div>
+        </div>
+        <div class="stat-box low-stat">
+          <div class="stat-label">Low Priority</div>
+          <div class="stat-value" id="stat-low">0</div>
+        </div>
+        <div class="stat-box med-stat">
+          <div class="stat-label">Medium Priority</div>
+          <div class="stat-value" id="stat-med">0</div>
+        </div>
+        <div class="stat-box high-stat">
+          <div class="stat-label">High Priority</div>
+          <div class="stat-value" id="stat-high">0</div>
+        </div>
+      </div>
+
+      <div class="output-frame" id="output-frame">
+        <div class="output-overlay" id="output-badge">PROCESSED</div>
+        <img id="output-image" src="" alt="Processed" style="display:none">
+        <video id="output-video" controls style="display:none"></video>
+      </div>
+
+      <div class="download-row">
+        <a class="dl-btn" id="download-link" href="#" download>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/>
+          </svg>
+          Download Result
+        </a>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<footer>
+  <div class="container">
+    <div class="footer-inner">
+      <span class="footer-text">PotholeAI — YOLO-powered road defect detection</span>
+      <span class="footer-text">OpenCV + Ultralytics</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+  const dropZone = document.getElementById('drop-zone');
+  const fileInput = document.getElementById('file-input');
+  const fileInfo = document.getElementById('file-info');
+  const fileNameDisplay = document.getElementById('file-name-display');
+  const fileSizeDisplay = document.getElementById('file-size-display');
+  const clearBtn = document.getElementById('clear-btn');
+  const analyseBtn = document.getElementById('analyse-btn');
+  const progressWrap = document.getElementById('progress-wrap');
+  const progressBar = document.getElementById('progress-bar');
+  const progressText = document.getElementById('progress-text');
+  const progressPct = document.getElementById('progress-pct');
+  const errorBox = document.getElementById('error-box');
+  const results = document.getElementById('results');
+
+  let selectedFile = null;
+
+  function formatBytes(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / 1048576).toFixed(1) + ' MB';
+  }
+
+  function setFile(file) {
+    selectedFile = file;
+    fileNameDisplay.textContent = file.name;
+    fileSizeDisplay.textContent = formatBytes(file.size);
+    fileInfo.classList.add('visible');
+    analyseBtn.disabled = false;
+    errorBox.classList.remove('visible');
+  }
+
+  function clearFile() {
+    selectedFile = null;
+    fileInput.value = '';
+    fileInfo.classList.remove('visible');
+    analyseBtn.disabled = true;
+    results.classList.remove('visible');
+  }
+
+  fileInput.addEventListener('change', () => {
+    if (fileInput.files[0]) setFile(fileInput.files[0]);
+  });
+
+  // Open file dialog when clicking anywhere on the drop zone (except the button itself)
+  dropZone.addEventListener('click', (e) => {
+    if (e.target.closest('.upload-btn')) return; // already handled by button onclick
+    fileInput.click();
+  });
+
+  clearBtn.addEventListener('click', clearFile);
+
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-over');
+    const file = e.dataTransfer.files[0];
+    if (file) { setFile(file); fileInput.files = e.dataTransfer.files; }
+  });
+
+  function setStep(stepId, state) {
+    ['step-upload','step-infer','step-draw','step-save'].forEach(id => {
+      const el = document.getElementById(id);
+      if (id === stepId) el.classList.add(state === 'active' ? 'active' : 'done');
+      else if (state === 'done' && ['step-upload','step-infer','step-draw','step-save'].indexOf(id) <
+               ['step-upload','step-infer','step-draw','step-save'].indexOf(stepId)) {
+        el.classList.remove('active'); el.classList.add('done');
+      }
+    });
+  }
+
+  function setProgress(pct, text) {
+    progressBar.style.width = pct + '%';
+    progressPct.textContent = pct + '%';
+    progressText.textContent = text;
+  }
+
+  analyseBtn.addEventListener('click', async () => {
+    if (!selectedFile) return;
+
+    errorBox.classList.remove('visible');
+    results.classList.remove('visible');
+    analyseBtn.disabled = true;
+    progressWrap.classList.add('visible');
+
+    // Reset steps
+    ['step-upload','step-infer','step-draw','step-save'].forEach(id => {
+      document.getElementById(id).className = 'step';
+    });
+
+    setProgress(10, 'Uploading file…');
+    setStep('step-upload', 'active');
+
+    const formData = new FormData();
+    formData.append('file', selectedFile);
+
+    // Fake progress while waiting for server
+    let fakeProgress = 10;
+    const fakeInterval = setInterval(() => {
+      if (fakeProgress < 80) {
+        fakeProgress += Math.random() * 6;
+        const stage = fakeProgress < 30 ? ['step-upload', 'Uploading…'] :
+                      fakeProgress < 55 ? ['step-infer', 'Running YOLO inference…'] :
+                      ['step-draw', 'Drawing bounding boxes…'];
+        setStep(stage[0], 'active');
+        setProgress(Math.min(fakeProgress, 80).toFixed(0), stage[1]);
+      }
+    }, 400);
+
+    try {
+      const resp = await fetch('/detect', { method: 'POST', body: formData });
+      clearInterval(fakeInterval);
+
+      setStep('step-save', 'active');
+      setProgress(95, 'Saving output…');
+
+      if (!resp.ok) {
+        const err = await resp.json();
+        throw new Error(err.error || 'Server error');
+      }
+
+      const data = await resp.json();
+      setProgress(100, 'Complete!');
+      setStep('step-save', 'done');
+
+      setTimeout(() => {
+        progressWrap.classList.remove('visible');
+        analyseBtn.disabled = false;
+        showResults(data);
+      }, 600);
+
+    } catch (err) {
+      clearInterval(fakeInterval);
+      progressWrap.classList.remove('visible');
+      analyseBtn.disabled = false;
+      errorBox.textContent = '⚠ ' + err.message;
+      errorBox.classList.add('visible');
+    }
+  });
+
+  function showResults(data) {
+    document.getElementById('stat-total').textContent = data.stats.total;
+    document.getElementById('stat-low').textContent = data.stats.low;
+    document.getElementById('stat-med').textContent = data.stats.medium;
+    document.getElementById('stat-high').textContent = data.stats.high;
+
+    const imgEl = document.getElementById('output-image');
+    const vidEl = document.getElementById('output-video');
+    const badge = document.getElementById('output-badge');
+    const dlLink = document.getElementById('download-link');
+
+    if (data.file_type === 'image') {
+      imgEl.src = data.output_url + '?t=' + Date.now();
+      imgEl.style.display = 'block';
+      vidEl.style.display = 'none';
+      badge.textContent = 'PROCESSED IMAGE';
+    } else {
+      vidEl.src = data.output_url + '?t=' + Date.now();
+      vidEl.style.display = 'block';
+      imgEl.style.display = 'none';
+      badge.textContent = 'PROCESSED VIDEO';
+    }
+
+    dlLink.href = data.output_url;
+    dlLink.download = 'pothole_detection_result';
+
+    document.getElementById('results-meta').textContent =
+      `${data.stats.total} pothole${data.stats.total !== 1 ? 's' : ''} detected`;
+
+    results.classList.add('visible');
+    results.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+</script>
+</body>
+</html>
